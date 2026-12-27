@@ -1,3 +1,4 @@
+import {saleAccounting,saleExport,saleOptionalAmounts,saleOptionalText,optionalMoney,validateSale} from './saleAccounting.js';
 import {financialPurchaseTotals,stockPurchaseQuantity,stockPurchaseRecord,stockPurchaseExport} from './stockPurchases.js';
 import {invoiceAttachment,invoiceLinksForCsv,linkedInvoicePath} from './purchaseInvoiceLinks.js';
 import {downloadFile as exportFile,useRowSelection,RowCheckbox,SelectedExport} from './selectedExport.jsx';
@@ -22,19 +23,19 @@ const initial={products:[],purchases:[],sales:[],returns:[],materials:[],materia
 const schemas={
 products:{label:'Products & Stock',fields:{sku:'text',name:'text',size:sizes,color:'text',type:['BLANK','PRINTED']}},
 purchases:{label:'T-Shirts',fields:{productId:'product',qty:'number',supplier:'text',purchaseOrderId:'text',date:'date'}},
-sales:{label:'Sales',fields:{productId:'product',platform:channels,orderId:'text',qty:'number',price:'number',gstRate:[0,5,12,18,28],gstInclusive:['No','Yes'],fee:'number',shipping:'number',date:'date'}},
+sales:{label:'Sales',fields:{productId:'product',platform:channels,orderId:'text',qty:'number',listingPrice:'number',price:'number',gstRate:[0,3,5,12,18,28,40],gstInclusive:['No','Yes'],invoiceNumber:'text',invoiceDate:'date',hsn:'text',buyerGstin:'text',placeOfSupply:'text',taxType:['CGST + SGST','IGST'],fee:'number',shipping:'number',otherDeduction:'number',tds:'number',tcs:'number',unitCost:'number',externalCost:'number',date:'date'}},
 returns:{label:'Customer Returns',fields:{saleId:'sale',qty:'number',condition:['SELLABLE','DAMAGED'],refund:'number',date:'date'}},
 materials:{label:'Raw Materials',fields:{name:'text',category:['Ink','Sublimation Paper','Packaging Bag','Shipping Label','Machine','Other'],unit:['pcs','ml','sheets','kg','meters'],openingQty:'number'}},
 materialPurchases:{label:'Material Purchases',fields:{materialName:'text',materialCategory:['Ink','Sublimation Paper','Packaging Bag','Shipping Label','Machine','Other'],materialUnit:['pcs','ml','sheets','kg','meters'],qty:'number',rate:'number',gstRate:[0,3,5,12,18,28,40],gstInclusive:['No','Yes'],supplier:'text',invoice:'text',date:'date'}},
 production:{label:'Production',fields:{blankId:'blank',printedId:'printed',qty:'number',electricity:'number',otherCost:'number',date:'date'}},
 expenses:{label:'Expenses',fields:{category:'text',description:'text',amount:'number',date:'date'}},
 equipmentPurchases:{label:'Machines & Equipment',fields:{name:'text',qty:'number',rate:'number',gstRate:[0,3,5,12,18,28,40],gstInclusive:['No','Yes'],supplier:'text',invoice:'text',date:'date'}},
-settlements:{label:'Settlements',fields:{platform:channels,reference:'text',amount:'number',date:'date'}}
+settlements:{label:'Settlements',fields:{platform:channels,saleId:'sale',reference:'text',amount:'number',date:'date'}}
 };
 const {materialName,materialCategory,materialUnit,...materialPurchaseFields}=schemas.materialPurchases.fields;
 const editMaterialFields={materialId:'material',...materialPurchaseFields};
-const optionalFields=['supplier','invoice','purchaseOrderId','fee','shipping','refund','electricity','otherCost','date','openingQty'];
-const fieldLabels={openingQty:'Opening Quantity',gstRate:'GST Rate (%)',gstInclusive:'GST included in unit price?',productId:'Product',qty:'Quantity',rate:'Unit Price (₹)',supplier:'Supplier Name',invoice:'Invoice Number',date:'Date',sku:'SKU',name:'Product Name',size:'Size',color:'Color',type:'Product Type',platform:'Marketplace',orderId:'Order ID',price:'Selling Price (₹)',fee:'Marketplace Fee (₹)',shipping:'Shipping Cost (₹)',materialName:'Material Name',materialCategory:'Category',materialUnit:'Unit',materialId:'Material',saleId:'Original Sale',refund:'Refund (₹)',electricity:'Electricity Cost (₹)',otherCost:'Other Cost (₹)',blankId:'Blank T-Shirt',printedId:'Printed T-Shirt'};
+const optionalFields=[...saleOptionalAmounts,...saleOptionalText,'saleId','supplier','invoice','purchaseOrderId','fee','shipping','refund','electricity','otherCost','date','openingQty'];
+const fieldLabels={openingQty:'Opening Quantity',gstRate:'GST Rate (%)',gstInclusive:'GST included in unit price?',productId:'Product',qty:'Quantity',rate:'Unit Price (₹)',supplier:'Supplier Name',invoice:'Invoice Number',date:'Date',sku:'SKU',name:'Product Name',size:'Size',color:'Color',type:'Product Type',platform:'Marketplace',orderId:'Order ID',price:'Invoice selling price / unit (₹)',listingPrice:'Listing price / unit (₹)',invoiceNumber:'Invoice number',invoiceDate:'Invoice date',hsn:'HSN code',buyerGstin:'Buyer GSTIN (if applicable)',placeOfSupply:'Place of supply (state / code)',taxType:'Invoice GST type',otherDeduction:'Other marketplace deductions (₹)',tds:'TDS withheld (₹)',tcs:'GST TCS withheld (₹)',unitCost:'Product cost / unit (₹)',externalCost:'Other direct order cost (₹)',amount:'Amount (₹)',fee:'Marketplace Fee (₹)',shipping:'Shipping Cost (₹)',materialName:'Material Name',materialCategory:'Category',materialUnit:'Unit',materialId:'Material',saleId:'Original Sale',refund:'Refund (₹)',electricity:'Electricity Cost (₹)',otherCost:'Other Cost (₹)',blankId:'Blank T-Shirt',printedId:'Printed T-Shirt'};
 const fieldLabel=k=>fieldLabels[k]||k.replace(/([A-Z])/g,' $1').replace(/^./,c=>c.toUpperCase());
 const today=()=>new Date().toISOString().slice(0,10);
 const rupees=(n,maxFractionDigits=2)=>'₹'+(Number(n)||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:maxFractionDigits});
@@ -164,7 +165,7 @@ const isTaxPage=['sales','materialPurchases','equipmentPurchases'].includes(page
 const isPurchase=purchasePages.includes(page);
 const isStockPurchase=page==='purchases';
 const isFinancialPurchase=isPurchase&&!isStockPurchase;
-const canEditEntry=isPurchase||['sales','returns','expenses'].includes(page);
+const canEditEntry=isPurchase||['sales','returns','expenses','settlements'].includes(page);
 const editableFields=page==='materialPurchases'?editMaterialFields:fields;
 const formFields=editingEntry?editableFields:fields;
 const previewInvoices=invoiceLines.filter(line=>line.amount!==''&&line.amount!=null&&line.gst!==''&&line.gst!=null)
@@ -173,7 +174,7 @@ const purchasePreview=isFinancialPurchase?purchaseDetails({...form,invoiceDetail
 const hasProductInvoice=previewInvoices.some(line=>line.kind==='Product');
 const feeInvoiceTotal=money(previewInvoices.filter(line=>line.kind==='Fee')
   .reduce((total,line)=>total+number(line.amount),0));
-const purchaseFieldLabel=key=>isStockPurchase&&key==='purchaseOrderId'?'Invoice / order reference':isFinancialPurchase&&key==='rate'?'Item unit price before discount (₹)':fieldLabel(key);
+const purchaseFieldLabel=key=>page==='settlements'&&key==='amount'?'Settlement received (₹)':page==='settlements'&&key==='saleId'?'Link to individual sale (optional)':isStockPurchase&&key==='purchaseOrderId'?'Invoice / order reference':isFinancialPurchase&&key==='rate'?'Item unit price before discount (₹)':fieldLabel(key);
 const advances=advanceBalances(data.supplierAdvances,data.supplierAdvanceAllocations);
 const purchaseRecords=Object.fromEntries(purchasePages.map(key=>
   [key,purchasesWithAdvances(data[key],key,data.supplierAdvanceAllocations)]));
@@ -196,19 +197,23 @@ React.useEffect(()=>{
 React.useEffect(()=>{
   if (editingEntry) editHeading.current?.focus();
 },[editingEntry]);
+const getSaleAccounting=row=>saleAccounting(row,data.settlements,data.returns);
+const selectedSale=data.sales.find(row=>row.id===form.saleId);
+const salePreview=page==='sales'?getSaleAccounting({...form,id:editingEntry?.row.id}):null;
 const taxPreview=isTaxPage?taxDetails(form.qty,form[page==='sales'?'price':'rate'],form.gstRate,form.gstInclusive==='Yes'):null;
 const monthly=(items)=>items.filter(x=>String(x.date||'').slice(0,7)===reportMonth);
 const mSales=monthly(data.sales),mMaterials=monthly(purchaseRecords.materialPurchases),mEquipment=monthly(purchaseRecords.equipmentPurchases),mReturns=monthly(data.returns),mExpenses=monthly(data.expenses),mSettlements=monthly(data.settlements),mProduction=monthly(data.production);
 const sum=(items,fn)=>money(items.reduce((a,x)=>a+fn(x),0));
-const saleTotal=sum(mSales,x=>taxDetails(x.qty,x.price,x.gstRate,x.gstInclusive).total),saleTax=sum(mSales,x=>taxDetails(x.qty,x.price,x.gstRate,x.gstInclusive).tax),materialTotal=sum(mMaterials,x=>purchaseDetails(x).paid),equipmentTotal=sum(mEquipment,x=>purchaseDetails(x).paid),refundTotal=sum(mReturns,x=>number(x.refund)),feeTotal=sum(mSales,x=>number(x.fee)+number(x.shipping)),expenseTotal=sum(mExpenses,x=>number(x.amount)),productionCost=sum(mProduction,x=>number(x.electricity)+number(x.otherCost)),settledTotal=sum(mSettlements,x=>number(x.amount));
+const saleTotal=sum(mSales,x=>taxDetails(x.qty,x.price,x.gstRate,x.gstInclusive).total),saleTax=sum(mSales,x=>taxDetails(x.qty,x.price,x.gstRate,x.gstInclusive).tax),materialTotal=sum(mMaterials,x=>purchaseDetails(x).paid),equipmentTotal=sum(mEquipment,x=>purchaseDetails(x).paid),refundTotal=sum(mReturns,x=>number(x.refund)),feeTotal=sum(mSales,x=>getSaleAccounting(x).fees),expenseTotal=sum(mExpenses,x=>number(x.amount)),productionCost=sum(mProduction,x=>number(x.electricity)+number(x.otherCost)),settledTotal=sum(mSettlements,x=>number(x.amount));
 const monthlyAdvancesPaid=sum(monthly(advances),row=>number(row.amount));
-const cashEstimate=money(saleTotal-refundTotal-materialTotal-equipmentTotal-monthlyAdvancesPaid-feeTotal-expenseTotal-productionCost);
+const withheldTotal=sum(mSales,x=>getSaleAccounting(x).withholding);
+const cashEstimate=money(saleTotal-refundTotal-materialTotal-equipmentTotal-monthlyAdvancesPaid-feeTotal-withheldTotal-expenseTotal-productionCost);
 const monthPurchases=financialPurchaseTotals({materialPurchases:mMaterials,equipmentPurchases:mEquipment});
 const reconciliationRows=totals=>[
   ['Received invoice total',totals.invoiceTotal],['Documented purchase GST',totals.tax],
   ['Pending purchase reconciliation',totals.pending],['Purchase invoice amount above payment',totals.mismatch],
 ];
-const monthlyReportRows=[['Gross sales (customer billed)',saleTotal],['GST collected on sales (recorded)',saleTax],['Material purchase payments',materialTotal],['Equipment purchase payments',equipmentTotal],['Supplier advances paid',monthlyAdvancesPaid],...reconciliationRows(monthPurchases),['Purchase GST recorded (including legacy estimates)',monthPurchases.recordedTax],['Customer refunds',refundTotal],['Marketplace fees + shipping',feeTotal],['Other expenses',expenseTotal],['Production electricity + other costs',productionCost],['Marketplace settlements received',settledTotal],['Estimated cash movement (not profit)',cashEstimate]];
+const monthlyReportRows=[['Gross sales (customer billed)',saleTotal],['GST collected on sales (recorded)',saleTax],['Material purchase payments',materialTotal],['Equipment purchase payments',equipmentTotal],['Supplier advances paid',monthlyAdvancesPaid],...reconciliationRows(monthPurchases),['Purchase GST recorded (including legacy estimates)',monthPurchases.recordedTax],['Customer refunds',refundTotal],['Marketplace fees + shipping + other deductions (excl. withholding)',feeTotal],['TDS / TCS withheld on sales',withheldTotal],['Marketplace fee (breakdown)',sum(mSales,x=>number(x.fee))],['Shipping cost (breakdown)',sum(mSales,x=>number(x.shipping))],['Other marketplace deductions (breakdown)',sum(mSales,x=>number(x.otherDeduction))],['Order profit estimates ('+mSales.filter(x=>getSaleAccounting(x).profit!==null).length+' of '+mSales.length+' sales)',sum(mSales.filter(x=>getSaleAccounting(x).profit!==null),x=>getSaleAccounting(x).profit)],['Other expenses',expenseTotal],['Production electricity + other costs',productionCost],['Marketplace settlements received',settledTotal],['Estimated cash movement (not profit)',cashEstimate]];
 
 function applyInvoice(line, automatic=false) {
   if (line.kind!=='Product') return;
@@ -322,6 +327,12 @@ async function submitEdit(event) {
   try {
     const {row,values}=editingEntry;
     const changes=entryChanges(values,form,editableFields);
+    if(page==='sales'){
+      if(!Number.isInteger(number(changes.qty??row.qty)))throw Error('Enter whole units sold');
+      validateSale({...row,...changes});
+      if(changes.platform&&data.settlements.some(s=>s.saleId===row.id&&s.platform!==changes.platform))throw Error('Unlink existing settlements before changing marketplace.');
+    }
+    if(page==='settlements'&&({...row,...changes}).saleId&&!data.sales.some(s=>s.id===({...row,...changes}).saleId&&s.platform===({...row,...changes}).platform)) throw Error('Settlement marketplace must match the selected sale.');
     if (isStockPurchase) stockPurchaseQuantity(form.qty);
     if (!Object.keys(changes).length) {
       setEditingEntry(null);
@@ -367,8 +378,19 @@ async function submit(event) {
     if (page==='materials'&&(!Number.isFinite(Number(form.openingQty??0))||x.openingQty<0)) {
       throw Error('Opening quantity must be zero or greater');
     }
+    if(page==='sales'){
+      for(const key of saleOptionalAmounts) x[key]=optionalMoney(form[key]);
+      for(const key of saleOptionalText) x[key]=form[key]?.trim()||null;
+      validateSale(x);
+    }
+    if(page==='settlements'){
+      x.saleId=form.saleId||null;
+      if(x.saleId&&!data.sales.some(s=>s.id===x.saleId&&s.platform===x.platform))throw Error('Settlement marketplace must match the selected sale.');
+      if(x.saleId&&data.settlements.some(s=>s.saleId===x.saleId&&s.reference?.trim().toLowerCase()===x.reference?.trim().toLowerCase()))throw Error('This payment reference is already linked to the sale. Edit that entry instead.');
+    }
     if (page==='products'&&data.products.some(p=>p.sku===x.sku)) throw Error('SKU already exists');
     if ('qty' in fields&&!(x.qty>0)) throw Error('Quantity must be greater than zero');
+    if(page==='sales'&&!Number.isInteger(x.qty))throw Error('Enter whole units sold');
     if (page==='sales'&&number(stock[x.productId])<x.qty) throw Error('Insufficient stock');
     if (page==='returns') {
       const sale=data.sales.find(s=>s.id===x.saleId);
@@ -427,9 +449,8 @@ async function submit(event) {
 function restore(e){setMessage('Cloud backup restore is disabled to protect database integrity.');return;
 const file=e.target.files?.[0];if(!file)return;file.text().then(t=>{try{const x=JSON.parse(t);if(!x||!Array.isArray(x.products)||!Array.isArray(x.sales))throw Error('Invalid backup');setMessage('Cloud restore disabled')}catch(err){setMessage(err.message)}})}
 async function viewInvoice(path,onError=setMessage){const {data,error}=await supabase.storage.from('purchase-invoices').createSignedUrl(path,60);if(error){onError(error.message);return;}window.open(data.signedUrl,'_blank','noopener,noreferrer')}
-function display(row,k){if(row[k]==null)return '—';if(k==='gstInclusive')return row[k]===true||row[k]==='Yes'?'Yes':'No';if(k==='productId'||k==='blankId'||k==='printedId')return productName(row[k]);if(k==='materialId')return data.materials.find(m=>m.id===row[k])?.name||'Unknown';if(k==='saleId')return data.sales.find(s=>s.id===row[k])?.orderId||'Unknown';if(['price','rate','fee','shipping','refund','amount','electricity','otherCost'].includes(k))return rupees(row[k],page==='materialPurchases'&&k==='rate'?6:2);return typeof row[k]==='object'?JSON.stringify(row[k]):String(row[k]??'—')}
-const visibleFields=fields?Object.keys(fields).filter(key=>page!=='materialPurchases'||
-  !['materialName','materialCategory','materialUnit'].includes(key)):[];
+function display(row,k){if(row[k]==null)return '—';if(k==='gstInclusive')return row[k]===true||row[k]==='Yes'?'Yes':'No';if(k==='productId'||k==='blankId'||k==='printedId')return productName(row[k]);if(k==='materialId')return data.materials.find(m=>m.id===row[k])?.name||'Unknown';if(k==='saleId')return data.sales.find(s=>s.id===row[k])?.orderId||'Unknown';if(['price','rate','fee','shipping','refund','amount','electricity','otherCost',...saleOptionalAmounts].includes(k))return rupees(row[k],page==='materialPurchases'&&k==='rate'?6:2);return typeof row[k]==='object'?JSON.stringify(row[k]):String(row[k]??'—')}
+const visibleFields=fields?Object.keys(fields).filter(key=>(page!=='materialPurchases'||!['materialName','materialCategory','materialUnit'].includes(key))&&(page!=='sales'||!['invoiceDate','hsn','buyerGstin','placeOfSupply','taxType','fee','shipping','otherDeduction','tds','tcs','unitCost','externalCost','gstInclusive'].includes(key))):[];
 const entryRows=isPurchase?purchaseRecords[page]:data[page]??[];
 const selection=useRowSelection(entryRows);
 const selectedEntry=entryRows.find(row=>row.id===openEntryId);
@@ -441,7 +462,7 @@ const hasEntryActions=canEditEntry||isAdmin||page==='products';
 const primaryEntryField=({products:'name',sales:'orderId',expenses:'description',settlements:'reference',
   materialPurchases:'materialId'})[page]??visibleFields[0];
 const entryColumnCount=visibleFields.length+1+Number(hasEntryActions)+Number(page==='materialPurchases')+
-  Number(['products','materials'].includes(page))+(isFinancialPurchase?5:0)+(page==='sales'?2:0);
+  Number(['products','materials'].includes(page))+(isFinancialPurchase?5:0)+(page==='sales'?6:0);
 const openEntry=row=>{setEntryError('');setOpenEntryId(row.id)};
 function entryCell(row,key) {
   const value=isStockPurchase&&key==='purchaseOrderId'?(row.purchaseOrderId||row.invoice||'—'):display(row,key);
@@ -451,7 +472,7 @@ function entryCell(row,key) {
   </button>;
 }
 function entryFields(row) {
-  const pairs=visibleFields.map(key=>[purchaseFieldLabel(key),key==='gstInclusive'
+  const pairs=(page==='sales'?Object.keys(fields):visibleFields).map(key=>[purchaseFieldLabel(key),key==='gstInclusive'
     ? row[key]==null?'—':row[key]===true||row[key]==='Yes'?'Yes':'No'
     :isStockPurchase&&key==='purchaseOrderId'?(row.purchaseOrderId||row.invoice||'—'):display(row,key)]);
   if (page==='materialPurchases') pairs.push(['Material',display(row,'materialId')]);
@@ -459,8 +480,8 @@ function entryFields(row) {
   if (page==='production') pairs.push(['Materials used',(row.consumption??[])
     .map(item=>`${display(item,'materialId')} · ${item.qty}`).join(', ')||'—']);
   if (page==='sales') {
-    const sale=taxDetails(row.qty,row.price,row.gstRate,row.gstInclusive);
-    pairs.push(['GST amount',rupees(sale.tax)],['Total including GST',rupees(sale.total)]);
+    const sale=getSaleAccounting(row);
+    pairs.push(['Taxable value',rupees(sale.base)],['GST amount',rupees(sale.tax)],['CGST',sale.cgst===null?'—':rupees(sale.cgst)],['SGST',sale.sgst===null?'—':rupees(sale.sgst)],['IGST',sale.igst===null?'—':rupees(sale.igst)],['Total including GST',rupees(sale.total)],['Expected settlement',rupees(sale.expected)],['Received settlement',sale.received===null?'Not linked':rupees(sale.received)],['Settlement status',sale.status],['Unreconciled difference',sale.difference===null?'—':rupees(sale.difference)],['Gross-to-payout difference',sale.totalPayoutGap===null?'—':rupees(sale.totalPayoutGap)],['Cash margin after GST & direct costs',sale.cashMargin===null?'—':rupees(sale.cashMargin)],['Order profit estimate',sale.profit===null?'Needs cost / return review':rupees(sale.profit)]);
   }
   if (isStockPurchase&&row.invoice&&row.purchaseOrderId&&row.invoice!==row.purchaseOrderId) pairs.push(['Original invoice number',row.invoice]);
   if (isFinancialPurchase) {
@@ -565,26 +586,28 @@ return <div className="shell"><aside className="sidebar">
       const value=form[key]??'';
       const onChange=event=>setForm({...form,[key]:event.target.value});
       const fieldClass=page==='materials'&&({unit:'material-unit-field',openingQty:'material-qty-field'})[key];
-      const optional=optionalFields.includes(key)||(editingEntry&&key==='description');
+      const optional=(optionalFields.includes(key)&&!(page==='returns'&&key==='saleId'))||(editingEntry&&key==='description');
       const requiredDate=editingEntry&&page==='equipmentPurchases'&&key==='date';
       const decimalStep=isStockPurchase&&key==='qty'?'1':editingEntry||(page==='materialPurchases'&&key==='rate')?'any':'0.01';
-      return <label key={key} className={fieldClass||undefined}>{purchaseFieldLabel(key)}
-        {Array.isArray(type)?<select required value={value} onChange={onChange}>
+      return <React.Fragment key={key}>
+        {page==='sales'&&({productId:'Order details',invoiceNumber:'GST invoice details',fee:'Marketplace deductions and costs',date:'Sale record date'})[key]&&<h3 className="sale-section-title">{({productId:'Order details',invoiceNumber:'GST invoice details',fee:'Marketplace deductions and costs',date:'Sale record date'})[key]}</h3>}
+        <label className={fieldClass||undefined}>{purchaseFieldLabel(key)}
+        {Array.isArray(type)?<select required={!optional} value={value} onChange={onChange}>
           <option value="">Select</option>
           {editingEntry&&value&&!type.some(option=>String(option)===value)&&<option>{value}</option>}
           {type.map(option=><option key={option} value={option}>{option}</option>)}
         </select>:['product','blank','printed','material','sale'].includes(type)?
-          <select required value={value} onChange={onChange}>
+          <select required={!optional} value={value} onChange={onChange}>
             <option value="">{type==='product'?'Choose a product':'Choose an option'}</option>
             {options(type).map(item=><option value={item.id} key={item.id}>
-              {type==='material'?`${item.name} (${item.unit})`:type==='sale'?item.orderId:
+              {type==='material'?`${item.name} (${item.unit})`:type==='sale'?item.orderId+' · '+item.platform:
                 productName(item.id)+(item.sku?' · '+item.sku:'')}
             </option>)}
           </select>:
           <input required={!optional||Boolean(requiredDate)} type={type}
             min={type==='number'?(isStockPurchase&&key==='qty'?1:0):undefined} step={type==='number'?decimalStep:undefined}
-            value={form[key]??(type==='date'&&!editingEntry?today():'')} onChange={onChange}/>}
-      </label>;
+            value={form[key]??(type==='date'&&!editingEntry&&key!=='invoiceDate'?today():'')} onChange={onChange}/>}
+      </label></React.Fragment>;
     })}
     {isFinancialPurchase&&<>
       <div className="tax-summary purchase-payment"><strong>Purchase payment</strong>
@@ -611,10 +634,23 @@ return <div className="shell"><aside className="sidebar">
         </div>
       </>}
     </>}
+    {page==='sales'&&<div className="tax-summary">
+      <strong>Order payment & profit estimate</strong>
+      <div><span>Marketplace fee</span><b>− {rupees(form.fee)}</b></div><div><span>Shipping cost</span><b>− {rupees(form.shipping)}</b></div><div><span>Other deductions</span><b>− {rupees(form.otherDeduction)}</b></div><div><span>Total marketplace deductions</span><b>− {rupees(salePreview.fees)}</b></div>
+      <div><span>TDS / TCS withheld (not an expense)</span><b>{rupees(salePreview.withholding)}</b></div>
+      <div><span>Expected settlement</span><b>{rupees(salePreview.expected)}</b></div>
+      <div><span>Actual settlement</span><b>{salePreview.received===null?'Not linked':rupees(salePreview.received)}</b></div>
+      <div><span>Settlement status</span><b>{salePreview.status}</b></div><div><span>Unreconciled difference</span><b>{salePreview.difference===null?'—':rupees(salePreview.difference)}</b></div>
+      <div><span>Total billed-to-payout gap</span><b>{salePreview.totalPayoutGap===null?'—':rupees(salePreview.totalPayoutGap)}</b></div><div><span>Cash margin after GST & direct costs</span><b>{salePreview.cashMargin===null?'—':rupees(salePreview.cashMargin)}</b></div><div><span>Order profit estimate</span><b>{salePreview.profit===null?'Enter cost / review returns':rupees(salePreview.profit)}</b></div>
+      <small>Invoice price is separate from the listing price and bank settlement. Enter total order deductions once, and unit cost including printing and packaging if applicable. Do not repeat marketplace charges in other direct order cost. Cash margin uses the received payout (charges are already deducted); it is not final profit when a payout is partial or withholding is recoverable. Profit is provisional until settlement reconciles; returns and GST credits need review.</small>
+    </div>}
+    {page==='settlements'&&<div className="tax-summary"><strong>Settlement reconciliation</strong><small>Link an individual sale only if this payment belongs to that order. Leave bulk payouts unlinked and don't record the same payment twice.</small>{selectedSale&&<><div><span>Expected settlement</span><b>{rupees(getSaleAccounting(selectedSale).expected)}</b></div><div><span>Received previously</span><b>{rupees(getSaleAccounting(selectedSale).received)}</b></div></>}</div>}
     {isTaxPage&&(!isFinancialPurchase||!hasProductInvoice&&!editingEntry)&&<div className="tax-summary">
       <strong>{isPurchase?'Item GST estimate before discounts':'Automatic GST calculation'}</strong>
       <div><span>Taxable value</span><b>{rupees(taxPreview.base)}</b></div>
       <div><span>GST ({number(form.gstRate)}%)</span><b>{rupees(taxPreview.tax)}</b></div>
+      {page==='sales'&&form.taxType==='CGST + SGST'&&<><div><span>CGST</span><b>{rupees(salePreview.cgst)}</b></div><div><span>SGST</span><b>{rupees(salePreview.sgst)}</b></div></>}
+      {page==='sales'&&form.taxType==='IGST'&&<div><span>IGST</span><b>{rupees(salePreview.igst)}</b></div>}
       <div className="tax-total">
         <span>{isPurchase?'Estimated item subtotal before discounts':'Customer total'}</span><b>{rupees(taxPreview.total)}</b>
       </div>
@@ -653,7 +689,7 @@ return <div className="shell"><aside className="sidebar">
 <section className="entry-list">
   <div className="toolbar entry-table-toolbar"><h2>Entries ({entryRows.length})</h2>
     <SelectedExport selection={isStockPurchase?{...selection,selected:selection.selected.map(stockPurchaseExport)}:selection} name={isStockPurchase?'t-shirts':page} extraColumns={isFinancialPurchase
-      ? row=>invoiceLinksForCsv(page,row,window.location.href) : undefined}/>
+      ? row=>invoiceLinksForCsv(page,row,window.location.href) : page==='sales'?row=>saleExport(row,data.settlements,data.returns):undefined}/>
   </div>
   <div className="tablewrap"><table className="record-table">
     <thead><tr><th scope="col" className="entry-select">Select</th>
@@ -662,7 +698,7 @@ return <div className="shell"><aside className="sidebar">
       {['products','materials'].includes(page)&&<th className="entry-number">Available</th>}
       {isFinancialPurchase&&<><th>Invoices / Order</th><th className="entry-number">Actual payment</th>
         <th className="entry-number">Received invoice total</th><th className="entry-number">Documented GST</th><th>Reconciliation</th></>}
-      {page==='sales'&&<><th className="entry-number">GST Amount</th><th className="entry-number">Total Incl. GST</th></>}
+      {page==='sales'&&<><th className="entry-number">GST Amount</th><th className="entry-number">Total Incl. GST</th><th>Settlement received</th><th>Status</th><th>Cash margin received</th><th>Order profit estimate</th></>}
       {hasEntryActions&&<th className="actions-head">Actions</th>}
     </tr></thead>
     <tbody>{[...entryRows].reverse().map(row=><tr key={row.id} className={selection.ids.has(row.id)?'entry-selected':undefined}>
@@ -680,7 +716,7 @@ return <div className="shell"><aside className="sidebar">
         <PurchaseAmounts row={row}/>
       </>}
       {page==='sales'&&<><td className="entry-number">{rupees(taxDetails(row.qty,row.price,row.gstRate,row.gstInclusive).tax)}</td>
-        <td className="entry-number">{rupees(taxDetails(row.qty,row.price,row.gstRate,row.gstInclusive).total)}</td></>}
+        <td className="entry-number">{rupees(getSaleAccounting(row).total)}</td><td>{getSaleAccounting(row).received===null?'—':rupees(getSaleAccounting(row).received)}</td><td>{getSaleAccounting(row).status}</td><td>{getSaleAccounting(row).cashMargin===null?'—':rupees(getSaleAccounting(row).cashMargin)}</td><td>{getSaleAccounting(row).profit===null?'Needs review':rupees(getSaleAccounting(row).profit)+(getSaleAccounting(row).status==='Received'?'':' · Provisional')}</td></>}
       {hasEntryActions&&<td className="actions-cell"><div className="row-actions">
         {isFinancialPurchase&&<PurchaseInvoiceActions row={row} saving={saving} viewInvoice={viewInvoice}
           openAttachment={openAttachment} openAdvance={openAdvance} openEntry={()=>openEntry(row)}/>}
@@ -725,7 +761,8 @@ return <div className="shell"><aside className="sidebar">
 </EntryDetails>}
 {page==='advances'&&<SupplierAdvances key={session.user.id} balances={advances} today={today()} rupees={rupees}
   onSaved={row=>addAdvanceRecord('supplierAdvances',row)}/>}
-{page==='monthly'&&<><section className="monthly-report"><div className="toolbar"><div><h2>Monthly Business Summary</h2><p>Choose a month to review business activity. T-shirt receipts count only toward stock; their costs belong to Material Purchases.</p></div><label>Report Month<input type="month" value={reportMonth} onChange={e=>setReportMonth(e.target.value)}/></label></div><div className="report-kpis"><article><small>Sales billed</small><strong>{rupees(saleTotal)}</strong></article><article><small>Purchases + equipment</small><strong>{rupees(materialTotal+equipmentTotal+monthlyAdvancesPaid)}</strong></article><article><small>Returns / refunds</small><strong>{rupees(refundTotal)}</strong></article><article><small>Estimated cash movement</small><strong>{rupees(cashEstimate)}</strong></article></div><h2>Monthly Breakdown</h2><div className="tablewrap"><table><thead><tr><th>Metric</th><th>Amount</th></tr></thead><tbody>{monthlyReportRows.map(([name,amount])=><tr key={name}><td>{name}</td><td>{rupees(amount)}</td></tr>)}</tbody></table></div><h2>Sales by Marketplace</h2><div className="tablewrap"><table><thead><tr><th>Platform</th><th>Orders</th><th>Units</th><th>Billed Sales</th></tr></thead><tbody>{channels.map(ch=>{const rows=mSales.filter(x=>x.platform===ch);return <tr key={ch}><td>{ch}</td><td>{rows.length}</td><td>{sum(rows,x=>number(x.qty))}</td><td>{rupees(sum(rows,x=>taxDetails(x.qty,x.price,x.gstRate,x.gstInclusive).total))}</td></tr>})}</tbody></table></div><button className="primary" onClick={()=>{const lines=[['Metric','Amount (INR)'],...monthlyReportRows].map(row=>row.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(','));exportFile('nakhrebaaz-monthly-'+reportMonth+'.csv',lines.join('\r\n'),'text/csv')}}>Download Monthly Report (CSV)</button><p className="report-warning">This is a recorded cash-flow estimate, NOT net profit or a GST return. Unsold inventory, depreciation, ITC eligibility, GST adjustments, payment timing and opening balances are not fully accounted for. Confirm GST figures with your accountant before filing.</p></section></>}
+{page==='monthly'&&<><section className="monthly-report"><div className="toolbar"><div><h2>Monthly Business Summary</h2><p>Choose a month to review business activity. T-shirt receipts count only toward stock; their costs belong to Material Purchases.</p></div><label>Report Month<input type="month" value={reportMonth} onChange={e=>setReportMonth(e.target.value)}/></label></div><div className="report-kpis"><article><small>Sales billed</small><strong>{rupees(saleTotal)}</strong></article><article><small>Purchases + equipment</small><strong>{rupees(materialTotal+equipmentTotal+monthlyAdvancesPaid)}</strong></article><article><small>Returns / refunds</small><strong>{rupees(refundTotal)}</strong></article><article><small>Estimated cash movement</small><strong>{rupees(cashEstimate)}</strong></article></div><h2>Monthly Breakdown</h2><div className="tablewrap"><table><thead><tr><th>Metric</th><th>Amount</th></tr></thead><tbody>{monthlyReportRows.map(([name,amount])=><tr key={name}><td>{name}</td><td>{rupees(amount)}</td></tr>)}</tbody></table></div><h2>GST sales register</h2><p>Use invoice date for the GST register. Entries without invoice date are listed under the recorded sale date and require review. Check invoice details, GST type and credit notes before filing.</p><button type="button" onClick={()=>{const rows=data.sales.filter(row=>String(row.invoiceDate||row.date||'').slice(0,7)===reportMonth);const columns=['Order ID','Invoice number','Invoice date','Sale date','Marketplace','Product','HSN','Buyer GSTIN','Place of supply','GST type','Quantity','GST rate','Taxable value','CGST','SGST','IGST','GST amount','Invoice total','Review'];const safe=v=>'"'+String(v??'').replace(/^[=+@-](?!\d)/,"'$&").replaceAll('"','""')+'"';const lines=[columns,...rows.map(row=>{const a=getSaleAccounting(row);return [row.orderId,row.invoiceNumber,row.invoiceDate,row.date,row.platform,productName(row.productId),row.hsn,row.buyerGstin,row.placeOfSupply,row.taxType,row.qty,row.gstRate,a.base,a.cgst,a.sgst,a.igst,a.tax,a.total,!row.invoiceNumber||!row.invoiceDate||!row.hsn||!row.placeOfSupply||!row.taxType||a.refunds?'Review required':'Check against invoice']})];exportFile('gst-sales-register-'+reportMonth+'.csv',lines.map(r=>r.map(safe).join(',')).join('\r\n'),'text/csv;charset=utf-8')}}>Download GST Sales Register (CSV)</button><h2>Sales by Marketplace</h2><div className="tablewrap"><table><thead><tr><th>Platform</th><th>Orders</th><th>Units</th><th>Billed Sales</th></tr></thead><tbody>{channels.map(ch=>{const rows=mSales.filter(x=>x.platform===ch);return <tr key={ch}><td>{ch}</td><td>{rows.length}</td><td>{sum(rows,x=>number(x.qty))}</td><td>{rupees(sum(rows,x=>taxDetails(x.qty,x.price,x.gstRate,x.gstInclusive).total))}</td></tr>})}</tbody></table></div><button className="primary" onClick={()=>{const lines=[['Metric','Amount (INR)'],...monthlyReportRows].map(row=>row.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(','));exportFile('nakhrebaaz-monthly-'+reportMonth+'.csv',lines.join('\r\n'),'text/csv')}}>Download Monthly Report (CSV)</button><p className="report-warning">This is a recorded cash-flow estimate, NOT net profit or a GST return. Unsold inventory, depreciation, ITC eligibility, GST adjustments, payment timing and opening balances are not fully accounted for. Confirm GST figures with your accountant before filing.</p></section></>}
 {page==='reports'&&<><section><h2>Backup & Restore</h2><button className="primary" onClick={()=>exportFile('nakhrebaaz-backup-'+today()+'.json',JSON.stringify(data,null,2),'application/json')}>Download JSON Backup</button><p>Cloud restore requires a validated migration; direct JSON restore disabled.</p></section><section><h2>Limitations</h2><p>Supabase-backed records with email login; no marketplace API import, automatic refund reconciliation or GST accounting. Keep backups. Do not treat cash movement as net profit.</p></section></>}
 </main></div>}
 createRoot(document.getElementById('root')).render(<App/>);
+

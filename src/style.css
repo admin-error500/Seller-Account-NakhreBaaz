@@ -312,3 +312,5 @@ td {color: var(--ink)}
 .invoice-spinner{width:15px;height:15px;border:2px solid var(--line-strong);border-top-color:var(--focus);border-radius:50%;animation:invoice-spin .7s linear infinite}
 @keyframes invoice-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.invoice-spinner{animation:none}}
+
+.sale-section-title{grid-column:1/-1;margin:12px 0 0;padding-bottom:10px;border-bottom:1px solid var(--line);font-size:15px;font-weight:700}

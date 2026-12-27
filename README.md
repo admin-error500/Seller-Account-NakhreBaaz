@@ -55,3 +55,14 @@ Record the supplier, amount, payment date and optional reference in **Supplier A
 The purchase shows the applied amount and remaining bill balance. Monthly cash movement counts an advance on its payment date and direct purchase payments on the purchase date. Applying an advance does not change stock or record another cash payment.
 
 Apply all files in `supabase/migrations/` in order before deploying Supplier Advances. To validate against the disposable PostgreSQL fixture above, apply the supplier advances migration after the reconciliation migration, then run `tests/advance-migration-test.sql`.
+
+
+## Sales, settlement reconciliation and GST register
+
+Before deploying, apply the additive migration `20261227150000_sale_accounting.sql` to the correct Seller Hub database after inspecting the existing sales and settlement schema. It leaves all previous data intact. Verify the owner-scoped settlement foreign key and linked reference uniqueness.
+
+Enter the listing price for reference and the actual per-unit invoiced selling price for GST calculation. Select the GST rate, inclusive/exclusive price, invoice number/date, HSN, place of supply, GST type and buyer GSTIN where applicable, based on the invoice. Record marketplace fees, shipping, other deductions and TDS/TCS separately as total order amounts. Enter the cost per unit, including direct printing/packaging costs as applicable, and other direct order costs only once. A blank cost means that profit is unknown.
+
+Record actual received payments in Settlements. Link a payment to the relevant sale if the amount is specific to that sale; bulk payouts remain unlinked. Edit a previously recorded payment rather than recording it twice. Expected settlement subtracts marketplace deductions and withholding from the billed amount. An unmatched difference is marked for review. Profit is an order-level estimate based on taxable sales minus costs and fees, without subtracting the already-net settlement again; withholding is tracked separately. Returns require individual review of credit notes and profit. Not a full business net profit or statutory GST return.
+
+Monthly Business Report exports a GST sales register CSV by invoice month (fallback to sale date for missing invoice dates). Check entries flagged for review, compare with tax invoices and credit notes, and review with your accountant before filing.

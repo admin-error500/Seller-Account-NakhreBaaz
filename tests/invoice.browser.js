@@ -81,6 +81,7 @@ async function useSellerApi(page, equipmentPurchases = [], sellerRole = 'admin',
     }
     if (request.method()==='GET') return result(list);
     const payload = request.postDataJSON();
+    if (request.method()==='POST' && ['sales','settlements'].includes(table)) {const row={id:table+'-'+(list.length+1),...payload};(db[table]??=[]).push(row);return result(row,201);}
     if (request.method()==='POST' && ['supplier_advances','supplier_advance_allocations'].includes(table)) {
       list.push(payload);
       return result(payload,201);
@@ -93,7 +94,7 @@ async function useSellerApi(page, equipmentPurchases = [], sellerRole = 'admin',
       } else list.push(row);
       return result(row,201);
     }
-    if (request.method()==='PATCH' && ['purchases','material_purchases','equipment_purchases','sales','returns','expenses'].includes(table)) {
+    if (request.method()==='PATCH' && ['purchases','material_purchases','equipment_purchases','sales','returns','expenses','settlements'].includes(table)) {
       const filters=[...url.searchParams].filter(([key])=>key!=='select');
       const row=list.find(item=>filters.every(([key,value])=>
         value==='is.null'?item[key]==null:value==='eq.'+item[key]));
@@ -845,4 +846,47 @@ test('keeps another edit to a saved expense and preserves a blank date', async (
   await page.getByRole('button',{name:'Save Changes'}).click();
   await expect(page.getByText('Entry updated',{exact:true})).toBeVisible();
   expect(db.expenses).toEqual([{id:'expense',category:'Transport',description:'Courier',amount:125,spent_on:null}]);
+});
+
+
+test('records invoice GST separately from listing and reconciles settlement once', async ({page})=>{
+  const {db}=await useSellerApi(page,[],'seller',{purchases:[{id:'buy',product_id:sku,qty:10}],sales:[],settlements:[]});
+  await page.getByRole('button',{name:'Sales',exact:true}).click();
+  await page.getByRole('button',{name:'+ Add Entry'}).click();
+  await page.getByLabel('Product',{exact:true}).selectOption(sku);
+  await page.getByLabel('Marketplace',{exact:true}).selectOption('Meesho');
+  await page.getByLabel('Order ID',{exact:true}).fill('000140');
+  await page.getByLabel('Quantity',{exact:true}).fill('1');
+  await page.getByLabel('Listing price / unit (₹)',{exact:true}).fill('150');
+  await page.getByLabel('Invoice selling price / unit (₹)',{exact:true}).fill('140');
+  await page.getByLabel('GST Rate (%)',{exact:true}).selectOption('5');
+  await page.getByLabel('GST included in unit price?',{exact:true}).selectOption('Yes');
+  await page.getByLabel('Invoice number',{exact:true}).fill('GST-1');
+  await page.getByLabel('Invoice date',{exact:true}).fill('2026-12-01');
+  await page.getByLabel('HSN code',{exact:true}).fill('6109');
+  await page.getByLabel('Place of supply (state / code)',{exact:true}).fill('Uttar Pradesh / 09');
+  await page.getByLabel('Invoice GST type',{exact:true}).selectOption('CGST + SGST');
+  await page.getByLabel('Marketplace Fee (₹)',{exact:true}).fill('3');
+  await page.getByLabel('Shipping Cost (₹)',{exact:true}).fill('5');
+  await page.getByLabel('Product cost / unit (₹)',{exact:true}).fill('70');
+  await page.getByRole('button',{name:'Save Entry'}).click();
+  await expect(page.getByText('Entry saved',{exact:true})).toBeVisible();
+  expect(db.sales[0]).toMatchObject({price:140,listing_price:150,invoice_number:'GST-1',unit_cost:70});
+  await page.getByRole('button',{name:'Settlements',exact:true}).click();
+  await page.getByRole('button',{name:'+ Add Entry'}).click();
+  await page.getByLabel('Marketplace',{exact:true}).selectOption('Meesho');
+  await page.getByLabel('Link to individual sale (optional)',{exact:true}).selectOption(db.sales[0].id);
+  await page.getByLabel('Reference',{exact:true}).fill('PAY-1');
+  await page.getByLabel('Settlement received (₹)',{exact:true}).fill('132');
+  await page.getByRole('button',{name:'Save Entry'}).click();
+  await expect(page.getByText('Entry saved',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Sales',exact:true}).click();
+  const row=page.getByRole('row').filter({hasText:'000140'});
+  await expect(row).toContainText('₹132.00');
+  await expect(row).toContainText('Received');
+  await expect(row).toContainText('₹55.33');
+  await page.getByRole('button',{name:'Monthly Business Report',exact:true}).click();
+  await page.getByLabel('Report Month').fill('2026-12');
+  const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Download GST Sales Register (CSV)'}).click()]);
+  expect(download.suggestedFilename()).toBe('gst-sales-register-2026-12.csv');
 });

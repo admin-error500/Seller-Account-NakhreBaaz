@@ -1,3 +1,4 @@
+import {saleOptionalAmounts} from './saleAccounting.js';
 import {number, parseMoney} from './purchaseReconciliation.js';
 
 export const purchasePaymentFields = {
@@ -23,6 +24,7 @@ export function entryChanges(original, form, fields) {
     const value = form[key].trim();
     if (value === previous.trim()) continue;
     if (key === 'gstInclusive') changes[key] = value === 'Yes';
+    else if (saleOptionalAmounts.includes(key)) changes[key]=value===''?null:parseMoney(value,key);
     else if (purchaseAmounts.includes(key)) {
       changes[key] = value === '' ? (key === 'actualPayment' ? null : 0) : parseMoney(value, purchasePaymentFields[key]);
     } else if (fields[key] === 'number' || key === 'gstRate') {
@@ -99,3 +101,4 @@ export function validateStockEdit(table, data, id, changes) {
     throw Error(material ? 'This edit would leave insufficient material stock' : 'This edit would leave insufficient product stock');
   }
 }
+
