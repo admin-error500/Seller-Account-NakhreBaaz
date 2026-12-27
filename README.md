@@ -14,7 +14,7 @@ npm run build
 
 ## Purchase invoices
 
-T-shirt purchases are stock-only receipts: enter product, whole quantity and optional supplier, invoice/order reference and attachment. Enter their financial cost in Material Purchases only. Historical T-shirt purchase payments and GST are retained in the stored records but excluded from Overview and Monthly Business Report totals. Stock references can match a financial invoice without registering a second financial document.
+Open **Stock → T-Shirts** to enter stock-only receipts: product, whole quantity and optional supplier, invoice/order reference and date. There is no attachment upload in T-Shirts. Previously saved attachment metadata and files remain unchanged, and existing invoice links still work. Enter their financial cost and invoices in **Purchases → Material Purchases** only. Historical T-shirt purchase payments and GST are retained in the stored records but excluded from Overview and Monthly Business Report totals. Stock references can match a financial invoice without registering a second financial document.
 
 Material and equipment purchases support multiple product or fee invoices. Enter actual cash or card payment independently of the invoices. Upload a PDF, JPG or PNG, or enter document details manually. The reader uses PDF text when available and runs Tesseract OCR in the browser for images and scanned pages. All OCR assets are served by the app. Review the extracted fields before saving. Automatic reading accepts files up to 10 MB and PDFs up to 20 pages. Unfamiliar layouts or low-quality scans can require manual entry.
 
