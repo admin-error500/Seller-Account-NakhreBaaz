@@ -517,15 +517,12 @@ if(!session)return <main className="login">
 </main>;
 const entryNav=(key,label)=><button key={key} className={page===key?'active':''}
   aria-current={page===key?'page':undefined}
-  onClick={()=>{setPage(key);selection.clear();setOpenEntryId(null);setAdding(false);setEditingEntry(null);setAttachment(null);setAdvanceTarget(null);setMessage('')}}>{label}</button>;
+  onClick={()=>{setPage(key);setAdjustingProduct(null);setEditingProduct(null);selection.clear();setOpenEntryId(null);setAdding(false);setEditingEntry(null);setAttachment(null);setAdvanceTarget(null);setMessage('')}}>{label}</button>;
 return <div className="shell"><aside className="sidebar">
   <BrandWordmark/>
   <nav aria-label="Seller Hub">
   {entryNav('overview','Overview')}
-  <details className="purchase-nav">
-    <summary className={['products','purchases'].includes(page)?'active':undefined}>Stock</summary>
-    <div>{entryNav('products',schemas.products.label)}{entryNav('purchases',schemas.purchases.label)}</div>
-  </details>
+  {entryNav('products',schemas.products.label)}
   <details className="purchase-nav">
     <summary className={['materialPurchases','equipmentPurchases'].includes(page)?'active':undefined}>Purchases</summary>
     <div>{['materialPurchases','equipmentPurchases'].map(category=>entryNav(category,schemas[category].label))}</div>
@@ -561,7 +558,7 @@ return <div className="shell"><aside className="sidebar">
     {!data.products.length&&<p>No products yet.</p>}
   </section>
 </>}
-{page==='products'&&editingProduct&&<form className="entry-form" onSubmit={submitProductEdit}><h2>Edit Product</h2><div className="fields">{Object.entries(schemas.products.fields).map(([k,t])=><label key={k}>{fieldLabel(k)}{Array.isArray(t)?<select required value={editingProduct[k]} onChange={e=>setEditingProduct({...editingProduct,[k]:e.target.value})}>{t.map(v=><option key={v} value={v}>{v}</option>)}</select>:<input required value={editingProduct[k]??''} onChange={e=>setEditingProduct({...editingProduct,[k]:e.target.value})}/>}</label>)}</div><div className="form-actions"><button className="primary" disabled={saving}>Save Changes</button><button type="button" onClick={()=>setEditingProduct(null)}>Cancel</button></div></form>}{page==='products'&&adjustingProduct&&<form className="entry-form" onSubmit={submitStockAdjustment}><h2>Adjust Stock — {productName(adjustingProduct.id)}</h2><p>Current stock: <strong>{number(stock[adjustingProduct.id])}</strong> units. Enter the correct total stock. A signed adjustment is recorded; purchases and sales are not overwritten.</p><div className="fields"><label>Correct Stock Quantity<input required type="number" min="0" step="1" value={adjustQty} onChange={e=>setAdjustQty(e.target.value)}/></label><label>Reason<select required value={adjustReason} onChange={e=>setAdjustReason(e.target.value)}>{['Stock count correction','Opening stock','Damaged stock','Lost stock','Other adjustment'].map(x=><option key={x}>{x}</option>)}</select></label></div><div className="form-actions"><button className="primary" disabled={saving}>Save Stock Adjustment</button><button type="button" onClick={()=>setAdjustingProduct(null)}>Cancel</button></div></form>}{fields&&<>
+{page==='products'&&editingProduct&&<form className="entry-form" onSubmit={submitProductEdit}><h2>Edit Product</h2><div className="fields">{Object.entries(schemas.products.fields).map(([k,t])=><label key={k}>{fieldLabel(k)}{Array.isArray(t)?<select required value={editingProduct[k]} onChange={e=>setEditingProduct({...editingProduct,[k]:e.target.value})}>{t.map(v=><option key={v} value={v}>{v}</option>)}</select>:<input required value={editingProduct[k]??''} onChange={e=>setEditingProduct({...editingProduct,[k]:e.target.value})}/>}</label>)}</div><div className="form-actions"><button className="primary" disabled={saving}>Save Changes</button><button type="button" onClick={()=>setEditingProduct(null)}>Cancel</button></div></form>}{page==='products'&&adjustingProduct&&<form className="entry-form" onSubmit={submitStockAdjustment}><h2>Adjust Stock — {productName(adjustingProduct.id)}</h2><p>Current stock: <strong>{number(stock[adjustingProduct.id])}</strong> units. Enter the new total stock (including new units received). A signed adjustment is recorded; purchases and sales are not overwritten.</p><div className="fields"><label>Correct Stock Quantity<input required type="number" min="0" step="1" value={adjustQty} onChange={e=>setAdjustQty(e.target.value)}/></label><label>Reason<select required value={adjustReason} onChange={e=>setAdjustReason(e.target.value)}>{['Stock count correction','New stock received','Opening stock','Damaged stock','Lost stock','Other adjustment'].map(x=><option key={x}>{x}</option>)}</select></label></div><div className="form-actions"><button className="primary" disabled={saving}>Save Stock Adjustment</button><button type="button" onClick={()=>setAdjustingProduct(null)}>Cancel</button></div></form>}{fields&&<>
 <div className="toolbar entry-add-toolbar">
   <p>Manage records for {schemas[page].label}.</p>
   <button className="primary" disabled={saving} onClick={()=>{
@@ -734,6 +731,18 @@ return <div className="shell"><aside className="sidebar">
 </section></>}
 {selectedEntry&&fields&&<EntryDetails title={`${schemas[page].label} entry`} fields={entryFields(selectedEntry)}
   onClose={()=>setOpenEntryId(null)}>
+  {page==='products'&&<>
+    <h3>Stock receipt history</h3>
+    <div className="tablewrap"><table><thead><tr><th>Date</th><th>Quantity</th><th>Supplier</th><th>Reference</th></tr></thead><tbody>
+      {data.purchases.filter(row=>row.productId===selectedEntry.id).map(row=><tr key={row.id}><td>{row.date||'—'}</td><td>{number(row.qty)}</td><td>{row.supplier||'—'}</td><td>{row.purchaseOrderId||row.invoice||'—'}</td></tr>)}
+      {!data.purchases.some(row=>row.productId===selectedEntry.id)&&<tr><td colSpan={4}>No stock receipts recorded.</td></tr>}
+    </tbody></table></div>
+    <h3>Stock adjustment history</h3>
+    <div className="tablewrap"><table><thead><tr><th>Date</th><th>Change</th><th>Reason</th></tr></thead><tbody>
+      {data.stockAdjustments.filter(row=>row.productId===selectedEntry.id).map(row=><tr key={row.id}><td>{row.date||'—'}</td><td>{number(row.qtyChange)>0?'+':''}{number(row.qtyChange)}</td><td>{row.reason||'—'}</td></tr>)}
+      {!data.stockAdjustments.some(row=>row.productId===selectedEntry.id)&&<tr><td colSpan={3}>No stock adjustments recorded.</td></tr>}
+    </tbody></table></div>
+  </>}
   {isFinancialPurchase&&<>
     <h3>Invoices</h3>
     <InvoiceStatus row={selectedEntry}/>

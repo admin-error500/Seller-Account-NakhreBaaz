@@ -49,3 +49,10 @@ test('stock CSV omits payment and attachments; previously exported invoice links
   assert.equal(csv.invoice_link_1,undefined);
   assert.equal(linkedInvoicePath({purchases:[row]},new URL(oldLinks.invoice_link_1)),row.invoicePath);
 });
+
+
+test('stock remains accurate after replacing separate receipts navigation with product stock adjustments',()=>{
+  const data={products:[{id:'tee'}],purchases:[{id:'old',productId:'tee',qty:20,actualPayment:1000}],stockAdjustments:[{productId:'tee',qtyChange:15,reason:'New stock received'}],sales:[{id:'sale',productId:'tee',qty:3}],returns:[{saleId:'sale',condition:'SELLABLE',qty:1}],production:[]};
+  assert.equal(productStock(data).tee,33);
+  assert.equal(data.purchases[0].actualPayment,1000);
+});
