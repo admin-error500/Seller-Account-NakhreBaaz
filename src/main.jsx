@@ -1,5 +1,4 @@
 import {financialPurchaseTotals,stockPurchaseQuantity,stockPurchaseRecord,stockPurchaseExport} from './stockPurchases.js';
-import {invoiceFileType} from './invoiceReader.js';
 import {invoiceAttachment,invoiceLinksForCsv,linkedInvoicePath} from './purchaseInvoiceLinks.js';
 import {downloadFile as exportFile,useRowSelection,RowCheckbox,SelectedExport} from './selectedExport.jsx';
 import EntryDetails from './EntryDetails.jsx';
@@ -22,7 +21,7 @@ const channels=['Meesho','Flipkart','Amazon','Direct','Other'];
 const initial={products:[],purchases:[],sales:[],returns:[],materials:[],materialPurchases:[],production:[],expenses:[],settlements:[],equipmentPurchases:[],stockAdjustments:[],supplierAdvances:[],supplierAdvanceAllocations:[]};
 const schemas={
 products:{label:'Products & Stock',fields:{sku:'text',name:'text',size:sizes,color:'text',type:['BLANK','PRINTED']}},
-purchases:{label:'T-Shirt Purchases',fields:{productId:'product',qty:'number',supplier:'text',purchaseOrderId:'text',date:'date'}},
+purchases:{label:'T-Shirt Stock Inward',fields:{productId:'product',qty:'number',supplier:'text',purchaseOrderId:'text',date:'date'}},
 sales:{label:'Sales',fields:{productId:'product',platform:channels,orderId:'text',qty:'number',price:'number',gstRate:[0,5,12,18,28],gstInclusive:['No','Yes'],fee:'number',shipping:'number',date:'date'}},
 returns:{label:'Customer Returns',fields:{saleId:'sale',qty:'number',condition:['SELLABLE','DAMAGED'],refund:'number',date:'date'}},
 materials:{label:'Raw Materials',fields:{name:'text',category:['Ink','Sublimation Paper','Packaging Bag','Shipping Label','Machine','Other'],unit:['pcs','ml','sheets','kg','meters'],openingQty:'number'}},
@@ -110,7 +109,6 @@ function PurchaseAmounts({row}) {
 }
 function App(){
 const [invoiceLines,setInvoiceLines]=useState([]);
- const [stockInvoiceFile,setStockInvoiceFile]=useState(null);
 const [attachment,setAttachment]=useState(null);
 const [openEntryId,setOpenEntryId]=useState(null);
 const [entryError,setEntryError]=useState('');
@@ -305,7 +303,6 @@ async function submitAttachment(event) {
 function openEditor(row) {
   const keys=Object.keys(editableFields);
   if (isFinancialPurchase) keys.push(...Object.keys(purchasePaymentFields));
-  setStockInvoiceFile(null);
   const values=entryFormValues(row,keys);
   setEditingEntry({row,values});
   setForm(values);
@@ -322,14 +319,11 @@ async function submitEdit(event) {
   if (saving) return;
   setSaving(true);
   setEditError('');
-  const uploadedPaths=[];
-  let writeStarted=false;
-  let committed=false;
   try {
     const {row,values}=editingEntry;
     const changes=entryChanges(values,form,editableFields);
     if (isStockPurchase) stockPurchaseQuantity(form.qty);
-    if (!Object.keys(changes).length&&!stockInvoiceFile) {
+    if (!Object.keys(changes).length) {
       setEditingEntry(null);
       return;
     }
@@ -341,26 +335,15 @@ async function submitEdit(event) {
     }
     const comparedFields=Object.keys(values);
     if (isPurchase) comparedFields.push('invoiceRevision');
-    if (isStockPurchase&&stockInvoiceFile) {
-      if (row.invoicePath) throw Error('An invoice attachment already exists.');
-      const [uploaded]=await uploadInvoices([{upload:{file:stockInvoiceFile,type:invoiceFileType(stockInvoiceFile)}}],session.user.id,uploadedPaths);
-      changes.invoicePath=uploaded.path;
-      comparedFields.push('invoicePath');
-    }
-    writeStarted=true;
     const updated=await updateSavedEntry(page,row,changes,comparedFields);
     if (!updated) {
-      writeStarted=false;
       if (!current) save(await fetchAll());
       throw Error('This entry changed or was removed. Reopen it before saving.');
     }
     setData(previous=>({...previous,[page]:previous[page].map(entry=>entry.id===updated.id?updated:entry)}));
-    committed=true;
     setEditingEntry(null);
-    setStockInvoiceFile(null);
     setMessage('Entry updated');
   } catch (error) {
-    if (!committed&&(!writeStarted||isDefinitiveWriteError(error))) await discardInvoiceUploads(uploadedPaths);
     setEditError(invoiceSaveError(error));
   } finally {
     setSaving(false);
@@ -410,18 +393,13 @@ async function submit(event) {
       if (!created) {
         purchaseDraftId.current??=crypto.randomUUID();
         x.id=purchaseDraftId.current;
-        if (isStockPurchase) {
-          if (stockInvoiceFile) {
-            const [uploaded]=await uploadInvoices([{upload:{file:stockInvoiceFile,type:invoiceFileType(stockInvoiceFile)}}],session.user.id,uploadedPaths);
-            x.invoicePath=uploaded.path;
-          }
-        } else {
-        x.purchaseDiscount=form.purchaseDiscount?parseMoney(form.purchaseDiscount,'discount'):0;
-        x.rewardsUsed=form.rewardsUsed?parseMoney(form.rewardsUsed,'rewards'):0;
-        x.actualPayment=parseMoney(form.actualPayment,'actual payment');
-        if (page==='materialPurchases'&&!x.materialName?.trim()) throw Error('Material name required');
-        const invoices=await prepareInvoices(invoiceLines);
-        x.invoiceDetails=await uploadInvoices(invoices,session.user.id,uploadedPaths);
+        if (isFinancialPurchase) {
+          x.purchaseDiscount=form.purchaseDiscount?parseMoney(form.purchaseDiscount,'discount'):0;
+          x.rewardsUsed=form.rewardsUsed?parseMoney(form.rewardsUsed,'rewards'):0;
+          x.actualPayment=parseMoney(form.actualPayment,'actual payment');
+          if (page==='materialPurchases'&&!x.materialName?.trim()) throw Error('Material name required');
+          const invoices=await prepareInvoices(invoiceLines);
+          x.invoiceDetails=await uploadInvoices(invoices,session.user.id,uploadedPaths);
         }
         writeStarted=true;
         created=await insertPurchase(page,x);
@@ -435,7 +413,6 @@ async function submit(event) {
     setAdding(false);
     setForm({});
     setInvoiceLines([]);
-    setStockInvoiceFile(null);
     setMessage('Entry saved');
     try { save(await fetchAll()); }
     catch (error) { setMessage('Entry saved. Refresh to reload all records. '+error.message); }
@@ -464,10 +441,10 @@ const hasEntryActions=canEditEntry||isAdmin||page==='products';
 const primaryEntryField=({products:'name',sales:'orderId',expenses:'description',settlements:'reference',
   materialPurchases:'materialId'})[page]??visibleFields[0];
 const entryColumnCount=visibleFields.length+1+Number(hasEntryActions)+Number(page==='materialPurchases')+
-  Number(['products','materials'].includes(page))+(isFinancialPurchase?5:isStockPurchase?1:0)+(page==='sales'?2:0);
+  Number(['products','materials'].includes(page))+(isFinancialPurchase?5:0)+(page==='sales'?2:0);
 const openEntry=row=>{setEntryError('');setOpenEntryId(row.id)};
 function entryCell(row,key) {
-  const value=display(row,key);
+  const value=isStockPurchase&&key==='purchaseOrderId'?(row.purchaseOrderId||row.invoice||'—'):display(row,key);
   if (key!==primaryEntryField) return value;
   return <button type="button" className="entry-name" aria-haspopup="dialog" onClick={()=>openEntry(row)}>
     {value==='—'||value===''?'Entry details':value}
@@ -476,7 +453,7 @@ function entryCell(row,key) {
 function entryFields(row) {
   const pairs=visibleFields.map(key=>[purchaseFieldLabel(key),key==='gstInclusive'
     ? row[key]==null?'—':row[key]===true||row[key]==='Yes'?'Yes':'No'
-    :display(row,key)]);
+    :isStockPurchase&&key==='purchaseOrderId'?(row.purchaseOrderId||row.invoice||'—'):display(row,key)]);
   if (page==='materialPurchases') pairs.push(['Material',display(row,'materialId')]);
   if (page==='products') pairs.push(['Available stock',number(stock[row.id])]);
   if (page==='production') pairs.push(['Materials used',(row.consumption??[])
@@ -485,7 +462,7 @@ function entryFields(row) {
     const sale=taxDetails(row.qty,row.price,row.gstRate,row.gstInclusive);
     pairs.push(['GST amount',rupees(sale.tax)],['Total including GST',rupees(sale.total)]);
   }
-  if (isStockPurchase&&row.invoice) pairs.push(['Original invoice number',row.invoice]);
+  if (isStockPurchase&&row.invoice&&row.purchaseOrderId&&row.invoice!==row.purchaseOrderId) pairs.push(['Original invoice number',row.invoice]);
   if (isFinancialPurchase) {
     const amounts=purchaseDetails(row);
     pairs.push(['Purchase platform',row.purchasePlatform||'—'],['Order ID',row.purchaseOrderId||'—'],
@@ -519,16 +496,21 @@ if(!session)return <main className="login">
 </main>;
 const entryNav=(key,label)=><button key={key} className={page===key?'active':''}
   aria-current={page===key?'page':undefined}
-  onClick={()=>{setPage(key);selection.clear();setOpenEntryId(null);setStockInvoiceFile(null);setAdding(false);setEditingEntry(null);setAttachment(null);setAdvanceTarget(null);setMessage('')}}>{label}</button>;
+  onClick={()=>{setPage(key);selection.clear();setOpenEntryId(null);setAdding(false);setEditingEntry(null);setAttachment(null);setAdvanceTarget(null);setMessage('')}}>{label}</button>;
 return <div className="shell"><aside className="sidebar">
   <BrandWordmark/>
   <nav aria-label="Seller Hub">
   {entryNav('overview','Overview')}
-  {Object.entries(schemas).filter(([key])=>key!=='materials').map(([key,entry])=>
-    key==='purchases'?<details key={key} className="purchase-nav">
-      <summary className={purchasePages.includes(page)?'active':undefined}>Purchases</summary>
-      <div>{purchasePages.map(category=>entryNav(category,schemas[category].label))}</div>
-    </details>:purchasePages.includes(key)?null:entryNav(key,entry.label))}
+  <details className="purchase-nav">
+    <summary className={['products','purchases'].includes(page)?'active':undefined}>Stock</summary>
+    <div>{entryNav('products',schemas.products.label)}{entryNav('purchases',schemas.purchases.label)}</div>
+  </details>
+  <details className="purchase-nav">
+    <summary className={['materialPurchases','equipmentPurchases'].includes(page)?'active':undefined}>Purchases</summary>
+    <div>{['materialPurchases','equipmentPurchases'].map(category=>entryNav(category,schemas[category].label))}</div>
+  </details>
+  {Object.entries(schemas).filter(([key])=>!['products','materials',...purchasePages].includes(key))
+    .map(([key,entry])=>entryNav(key,entry.label))}
   {entryNav('advances','Supplier Advances')}
   {entryNav('monthly','Monthly Business Report')}
   {entryNav('reports','Reports & Backup')}
@@ -568,14 +550,13 @@ return <div className="shell"><aside className="sidebar">
     purchaseDraftId.current=null;
     setAttachment(null);
     setForm({});
-    setStockInvoiceFile(null);
     setInvoiceLines([]);
   }}>+ Add Entry</button>
 </div>
 {(adding||editingEntry)&&<form className="entry-form" onSubmit={editingEntry?submitEdit:submit}>
   <div className="form-heading">
     {editingEntry?<h2 ref={editHeading} tabIndex={-1}>Edit Entry</h2>:<>
-      <h2>{page==='purchases'?'Add T-Shirt Purchase':page==='materialPurchases'?'Add Material Purchase':'New Entry'}</h2>
+      <h2>{page==='purchases'?'Add T-Shirt Stock Inward':page==='materialPurchases'?'Add Material Purchase':'New Entry'}</h2>
       <p>{isStockPurchase?'Stock only. Record purchase costs in Material Purchases.':'Fill in the details below to save your record.'}</p>
     </>}
   </div>
@@ -605,7 +586,6 @@ return <div className="shell"><aside className="sidebar">
             value={form[key]??(type==='date'&&!editingEntry?today():'')} onChange={onChange}/>}
       </label>;
     })}
-    {isStockPurchase&&(!editingEntry?.row.invoicePath?<label>Invoice attachment (optional)<input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" onChange={event=>setStockInvoiceFile(event.target.files?.[0]??null)}/></label>:<label>Invoice attachment<button type="button" onClick={()=>viewInvoice(editingEntry.row.invoicePath)}>View existing file</button></label>)}
     {isFinancialPurchase&&<>
       <div className="tax-summary purchase-payment"><strong>Purchase payment</strong>
         <div className="fields">{Object.entries(purchasePaymentFields).map(([key,label])=>{
@@ -650,7 +630,7 @@ return <div className="shell"><aside className="sidebar">
     <button className="primary" type="submit" disabled={saving||invoiceLines.some(line=>line.reading)}>
       {saving?'Saving...':editingEntry?'Save Changes':'Save Entry'}
     </button>
-    <button type="button" disabled={saving} onClick={()=>{setAdding(false);setEditingEntry(null);setStockInvoiceFile(null)}}>Cancel</button>
+    <button type="button" disabled={saving} onClick={()=>{setAdding(false);setEditingEntry(null)}}>Cancel</button>
   </div>
 </form>}
 {attachmentOpen&&<form className="entry-form" ref={attachmentForm} onSubmit={submitAttachment}>
@@ -672,7 +652,7 @@ return <div className="shell"><aside className="sidebar">
   onCancel={()=>setAdvanceTarget(null)}/>}
 <section className="entry-list">
   <div className="toolbar entry-table-toolbar"><h2>Entries ({entryRows.length})</h2>
-    <SelectedExport selection={isStockPurchase?{...selection,selected:selection.selected.map(row=>({...stockPurchaseExport(row),...invoiceLinksForCsv(page,row,window.location.href)}))}:selection} name={page} extraColumns={isFinancialPurchase
+    <SelectedExport selection={isStockPurchase?{...selection,selected:selection.selected.map(stockPurchaseExport)}:selection} name={isStockPurchase?'tshirt-stock-inward':page} extraColumns={isFinancialPurchase
       ? row=>invoiceLinksForCsv(page,row,window.location.href) : undefined}/>
   </div>
   <div className="tablewrap"><table className="record-table">
@@ -680,7 +660,6 @@ return <div className="shell"><aside className="sidebar">
       {visibleFields.map(key=><th key={key} className={entryColumnClass(key)}>{purchaseFieldLabel(key)}</th>)}
       {page==='materialPurchases'&&<th>Material</th>}
       {['products','materials'].includes(page)&&<th className="entry-number">Available</th>}
-      {isStockPurchase&&<th>Invoices</th>}
       {isFinancialPurchase&&<><th>Invoices / Order</th><th className="entry-number">Actual payment</th>
         <th className="entry-number">Received invoice total</th><th className="entry-number">Documented GST</th><th>Reconciliation</th></>}
       {page==='sales'&&<><th className="entry-number">GST Amount</th><th className="entry-number">Total Incl. GST</th></>}
@@ -692,7 +671,6 @@ return <div className="shell"><aside className="sidebar">
       {page==='materialPurchases'&&<td className="entry-text">{entryCell(row,'materialId')}</td>}
       {page==='products'&&<td className="entry-number">{number(stock[row.id])}</td>}
       {page==='materials'&&<td className="entry-number">{number(materialStock[row.id])}</td>}
-      {isStockPurchase&&<td className="invoice-cell">{row.invoice&&<div>{row.invoice}</div>}{(row.invoiceDetails??[]).map((line,index)=><div key={index}>{line.reference}</div>)}{(row.invoicePath||(row.invoiceDetails??[]).some(invoice=>invoiceAttachment(row,invoice)))&&<button type="button" className="compact-button" onClick={()=>openEntry(row)}>View invoices</button>}</td>}
       {isFinancialPurchase&&<>
         <td className="invoice-cell">
           <InvoiceStatus row={row}/>
@@ -720,15 +698,15 @@ return <div className="shell"><aside className="sidebar">
 </section></>}
 {selectedEntry&&fields&&<EntryDetails title={`${schemas[page].label} entry`} fields={entryFields(selectedEntry)}
   onClose={()=>setOpenEntryId(null)}>
-  {isPurchase&&<>
+  {isFinancialPurchase&&<>
     <h3>Invoices</h3>
-    {isFinancialPurchase&&<InvoiceStatus row={selectedEntry}/>}
+    <InvoiceStatus row={selectedEntry}/>
     <ul className="entry-invoices">
       {(selectedEntry.invoiceDetails??[]).map((invoice,index)=>{
         const path=invoiceAttachment(selectedEntry,invoice);
         return <li key={index} className="entry-invoice">
           <span className="entry-invoice-reference">{invoice.kind} · {invoice.reference}</span>
-          {isFinancialPurchase&&invoice.verified&&<span className="entry-invoice-amount">
+          {invoice.verified&&<span className="entry-invoice-amount">
             <b>{rupees(invoice.amount)}</b><small>GST {rupees(invoice.gst)}</small>
           </span>}
           {path&&<button type="button" className="compact-button entry-invoice-view" aria-label={`View invoice ${invoice.reference}`}
