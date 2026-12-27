@@ -21,7 +21,7 @@ const channels=['Meesho','Flipkart','Amazon','Direct','Other'];
 const initial={products:[],purchases:[],sales:[],returns:[],materials:[],materialPurchases:[],production:[],expenses:[],settlements:[],equipmentPurchases:[],stockAdjustments:[],supplierAdvances:[],supplierAdvanceAllocations:[]};
 const schemas={
 products:{label:'Products & Stock',fields:{sku:'text',name:'text',size:sizes,color:'text',type:['BLANK','PRINTED']}},
-purchases:{label:'T-Shirt Stock Inward',fields:{productId:'product',qty:'number',supplier:'text',purchaseOrderId:'text',date:'date'}},
+purchases:{label:'T-Shirts',fields:{productId:'product',qty:'number',supplier:'text',purchaseOrderId:'text',date:'date'}},
 sales:{label:'Sales',fields:{productId:'product',platform:channels,orderId:'text',qty:'number',price:'number',gstRate:[0,5,12,18,28],gstInclusive:['No','Yes'],fee:'number',shipping:'number',date:'date'}},
 returns:{label:'Customer Returns',fields:{saleId:'sale',qty:'number',condition:['SELLABLE','DAMAGED'],refund:'number',date:'date'}},
 materials:{label:'Raw Materials',fields:{name:'text',category:['Ink','Sublimation Paper','Packaging Bag','Shipping Label','Machine','Other'],unit:['pcs','ml','sheets','kg','meters'],openingQty:'number'}},
@@ -556,7 +556,7 @@ return <div className="shell"><aside className="sidebar">
 {(adding||editingEntry)&&<form className="entry-form" onSubmit={editingEntry?submitEdit:submit}>
   <div className="form-heading">
     {editingEntry?<h2 ref={editHeading} tabIndex={-1}>Edit Entry</h2>:<>
-      <h2>{page==='purchases'?'Add T-Shirt Stock Inward':page==='materialPurchases'?'Add Material Purchase':'New Entry'}</h2>
+      <h2>{page==='purchases'?'Add T-Shirts':page==='materialPurchases'?'Add Material Purchase':'New Entry'}</h2>
       <p>{isStockPurchase?'Stock only. Record purchase costs in Material Purchases.':'Fill in the details below to save your record.'}</p>
     </>}
   </div>
@@ -652,7 +652,7 @@ return <div className="shell"><aside className="sidebar">
   onCancel={()=>setAdvanceTarget(null)}/>}
 <section className="entry-list">
   <div className="toolbar entry-table-toolbar"><h2>Entries ({entryRows.length})</h2>
-    <SelectedExport selection={isStockPurchase?{...selection,selected:selection.selected.map(stockPurchaseExport)}:selection} name={isStockPurchase?'tshirt-stock-inward':page} extraColumns={isFinancialPurchase
+    <SelectedExport selection={isStockPurchase?{...selection,selected:selection.selected.map(stockPurchaseExport)}:selection} name={isStockPurchase?'t-shirts':page} extraColumns={isFinancialPurchase
       ? row=>invoiceLinksForCsv(page,row,window.location.href) : undefined}/>
   </div>
   <div className="tablewrap"><table className="record-table">
